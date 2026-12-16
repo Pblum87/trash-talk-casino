@@ -21,9 +21,29 @@ function vercelStore(): RoomStore {
   };
 }
 
+/* Netlify Blobs talks to its storage with fetch. Next.js patches the global fetch, so ask for an uncached request
+   and log any failed call (host and status only) so problems show up in the function logs. */
+const blobFetch: typeof fetch = async (input, init) => {
+  const host = (() => { try { return new URL(String(input instanceof Request ? input.url : input)).host; } catch { return "?"; } })();
+  try {
+    const res = await fetch(input, { ...init, cache: "no-store" });
+    if (!res.ok && res.status !== 404) console.error(`[room-store] ${init?.method || "GET"} ${host} -> ${res.status}`);
+    return res;
+  } catch (e) {
+    console.error(`[room-store] ${init?.method || "GET"} ${host} failed: ${(e as Error)?.message}`);
+    throw e;
+  }
+};
+
+let told = false;
 function netlifyStore(): RoomStore {
+  if (!told) {
+    told = true;
+    const g = globalThis as { netlifyBlobsContext?: unknown };
+    console.log(`[room-store] blobs context: global=${!!g.netlifyBlobsContext} env=${!!process.env.NETLIFY_BLOBS_CONTEXT}`);
+  }
   // strong consistency: every player polls about once a second and must see the latest move right away
-  const s = getStore({ name: "ptt-room", consistency: "strong" });
+  const s = getStore({ name: "ptt-room", consistency: "strong", fetch: blobFetch });
   return {
     get: async <T>(key: string) => {
       const e = (await s.get(key, { type: "json" })) as { v: T; exp: number } | null;
