@@ -11,6 +11,8 @@ export type RoomStore = {
 };
 
 const onVercel = !!process.env.VERCEL;
+let mode: "strong" | "eventual" = "strong";
+export const setBlobMode = (m: "strong" | "eventual") => { mode = m; }; // temporary, for checking the Netlify copy
 
 function vercelStore(): RoomStore {
   const c = getCache({ namespace: "ptt-room" });
@@ -30,13 +32,14 @@ const blobFetch: typeof fetch = async (input, init) => {
     // use the runtime's own fetch, not the copy Next.js wraps for its data cache
     const raw = ((globalThis.fetch as unknown as { _nextOriginalFetch?: typeof fetch })._nextOriginalFetch) || globalThis.fetch;
     const t0 = Date.now();
-    const slow = setTimeout(() => console.error(`[room-store] ${init?.method || "GET"} ${host} still waiting after 8s`), 8000);
+    const slow = setTimeout(() => console.log(`[room-store] ${init?.method || "GET"} ${host} still waiting after 8s`), 8000);
     const res = await raw(input, init).finally(() => clearTimeout(slow));
-    if (Date.now() - t0 > 3000) console.error(`[room-store] ${init?.method || "GET"} ${host} took ${Date.now() - t0}ms`);
-    if (!res.ok && res.status !== 404) console.error(`[room-store] ${init?.method || "GET"} ${host} -> ${res.status}`);
+    if (Date.now() - t0 > 3000) console.log(`[room-store] ${init?.method || "GET"} ${host} took ${Date.now() - t0}ms`);
+    console.log(`[room-store] ${init?.method || "GET"} ${host} -> ${res.status} in ${Date.now() - t0}ms`);
+    if (!res.ok && res.status !== 404) console.log(`[room-store] ${init?.method || "GET"} ${host} -> ${res.status}`);
     return res;
   } catch (e) {
-    console.error(`[room-store] ${init?.method || "GET"} ${host} failed: ${(e as Error)?.message}`);
+    console.log(`[room-store] ${init?.method || "GET"} ${host} failed: ${(e as Error)?.message}`);
     throw e;
   }
 };
@@ -53,7 +56,7 @@ function netlifyStore(): RoomStore {
     console.log(`[room-store] blobs context: global=${!!g.netlifyBlobsContext} env=${!!process.env.NETLIFY_BLOBS_CONTEXT}`);
   }
   // strong consistency: every player polls about once a second and must see the latest move right away
-  const s = getStore({ name: "ptt-room", consistency: "strong", fetch: blobFetch });
+  const s = getStore({ name: "ptt-room", consistency: mode, fetch: blobFetch });
   return {
     get: async <T>(key: string) => {
       const e = (await s.get(key, { type: "json", span: noSpan })) as { v: T; exp: number } | null;

@@ -1,4 +1,4 @@
-import { roomStore } from "@/lib-room-store";
+import { roomStore, setBlobMode } from "@/lib-room-store";
 
 /* Online lobbies. A table is a "room" named ptt-XXXX (the 4-letter code). Every player (one browser tab) owns one
    record in short-lived storage (Vercel Runtime Cache, or Netlify Blobs on the Netlify copy): their presence (name, look, role, last move) and their last few messages. A
@@ -25,6 +25,7 @@ const json = (d: unknown, status = 200) =>
 
 export async function GET(req: Request) {
   const u = new URL(req.url);
+  setBlobMode(u.searchParams.get("dbg") === "e" ? "eventual" : "strong");
   const r = u.searchParams.get("r") || "", me = u.searchParams.get("p") || "";
   if (!ROOM.test(r) || !PEER.test(me)) return json({ error: "bad room or player" }, 400);
   let since: Record<string, number> = {};
