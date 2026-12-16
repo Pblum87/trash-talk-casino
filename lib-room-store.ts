@@ -25,6 +25,7 @@ function vercelStore(): RoomStore {
    and log any failed call (host and status only) so problems show up in the function logs. */
 const blobFetch: typeof fetch = async (input, init) => {
   const host = (() => { try { return new URL(String(input instanceof Request ? input.url : input)).host; } catch { return "?"; } })();
+  console.log(`[room-store] ${init?.method || "GET"} ${host} start`);
   try {
     // use the runtime's own fetch, not the copy Next.js wraps for its data cache
     const raw = ((globalThis.fetch as unknown as { _nextOriginalFetch?: typeof fetch })._nextOriginalFetch) || globalThis.fetch;
@@ -40,6 +41,10 @@ const blobFetch: typeof fetch = async (input, init) => {
   }
 };
 
+/* Passing our own do-nothing span makes the blobs library skip the platform's tracing wrapper, which kept
+   store calls from ever finishing inside the Next.js function. */
+const noSpan = { setAttributes: () => noSpan } as never;
+
 let told = false;
 function netlifyStore(): RoomStore {
   if (!told) {
@@ -51,12 +56,12 @@ function netlifyStore(): RoomStore {
   const s = getStore({ name: "ptt-room", consistency: "strong", fetch: blobFetch });
   return {
     get: async <T>(key: string) => {
-      const e = (await s.get(key, { type: "json" })) as { v: T; exp: number } | null;
+      const e = (await s.get(key, { type: "json", span: noSpan })) as { v: T; exp: number } | null;
       if (!e || typeof e !== "object") return null;
       if (e.exp && e.exp < Date.now()) { s.delete(key).catch(() => {}); return null; }
       return e.v ?? null;
     },
-    set: async (key, value, { ttl }) => { await s.setJSON(key, { v: value, exp: Date.now() + ttl * 1000 }); },
+    set: async (key, value, { ttl }) => { await s.setJSON(key, { v: value, exp: Date.now() + ttl * 1000 }, { span: noSpan }); },
     delete: async (key) => { await s.delete(key); },
   };
 }
