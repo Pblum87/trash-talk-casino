@@ -33,7 +33,10 @@ const blobFetch: typeof fetch = async (input, init) => {
     const raw = ((globalThis.fetch as unknown as { _nextOriginalFetch?: typeof fetch })._nextOriginalFetch) || globalThis.fetch;
     const t0 = Date.now();
     const slow = setTimeout(() => console.log(`[room-store] ${init?.method || "GET"} ${host} still waiting after 8s`), 8000);
-    const res = await raw(input, init).finally(() => clearTimeout(slow));
+    const got = await raw(input, init).finally(() => clearTimeout(slow));
+    // read the whole body right away, so no half-read connection keeps the function from finishing
+    const body = got.status === 204 || got.status === 304 || (init?.method || "").toUpperCase() === "HEAD" ? null : await got.arrayBuffer();
+    const res = new Response(body, { status: got.status, statusText: got.statusText, headers: got.headers });
     if (Date.now() - t0 > 3000) console.log(`[room-store] ${init?.method || "GET"} ${host} took ${Date.now() - t0}ms`);
     console.log(`[room-store] ${init?.method || "GET"} ${host} -> ${res.status} in ${Date.now() - t0}ms`);
     if (!res.ok && res.status !== 404) console.log(`[room-store] ${init?.method || "GET"} ${host} -> ${res.status}`);
