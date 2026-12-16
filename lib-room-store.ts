@@ -26,7 +26,12 @@ function vercelStore(): RoomStore {
 const blobFetch: typeof fetch = async (input, init) => {
   const host = (() => { try { return new URL(String(input instanceof Request ? input.url : input)).host; } catch { return "?"; } })();
   try {
-    const res = await fetch(input, { ...init, cache: "no-store" });
+    // use the runtime's own fetch, not the copy Next.js wraps for its data cache
+    const raw = ((globalThis.fetch as unknown as { _nextOriginalFetch?: typeof fetch })._nextOriginalFetch) || globalThis.fetch;
+    const t0 = Date.now();
+    const slow = setTimeout(() => console.error(`[room-store] ${init?.method || "GET"} ${host} still waiting after 8s`), 8000);
+    const res = await raw(input, init).finally(() => clearTimeout(slow));
+    if (Date.now() - t0 > 3000) console.error(`[room-store] ${init?.method || "GET"} ${host} took ${Date.now() - t0}ms`);
     if (!res.ok && res.status !== 404) console.error(`[room-store] ${init?.method || "GET"} ${host} -> ${res.status}`);
     return res;
   } catch (e) {
