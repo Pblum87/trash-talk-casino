@@ -1,0 +1,10 @@
+node_modules
+.next
+.vercel
+.env*
+*.pem
+# Voice clips and videos are kept out of the repo
+public/game/vox/en_US-*/
+*.mp4
+*.mov
+*.webm
