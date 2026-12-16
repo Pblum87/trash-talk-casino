@@ -1,7 +1,7 @@
-import { getCache } from "@vercel/functions";
+import { roomStore } from "@/lib-room-store";
 
 /* Online lobbies. A table is a "room" named ptt-XXXX (the 4-letter code). Every player (one browser tab) owns one
-   record in Vercel's Runtime Cache: their presence (name, look, role, last move) and their last few messages. A
+   record in short-lived storage (Vercel Runtime Cache, or Netlify Blobs on the Netlify copy): their presence (name, look, role, last move) and their last few messages. A
    player only ever writes their own record, so two phones never overwrite each other. Everyone polls GET about
    once a second, which is plenty for turn-based card games. Rooms expire on their own a few hours after they go quiet. */
 
@@ -17,7 +17,7 @@ const MAX_BODY = 120_000;
 type Msg = { seq: number; topic: string; data: unknown; to?: string };
 type Rec = { presence: Record<string, unknown>; seen: number; seq: number; msgs: Msg[] };
 
-const cache = () => getCache({ namespace: "ptt-room" });
+const cache = roomStore;
 const recKey = (r: string, p: string) => `${r}:u:${p}`;
 const listKey = (r: string) => `${r}:peers`;
 const json = (d: unknown, status = 200) =>
@@ -30,8 +30,8 @@ export async function GET(req: Request) {
   let since: Record<string, number> = {};
   try { since = JSON.parse(u.searchParams.get("since") || "{}") || {}; } catch { since = {}; }
   const c = cache(), now = Date.now();
-  const ids = ((await c.get(listKey(r))) as string[] | null) || [];
-  const recs = await Promise.all(ids.map((id) => c.get(recKey(r, id)) as Promise<Rec | null>));
+  const ids = (await c.get<string[]>(listKey(r))) || [];
+  const recs = await Promise.all(ids.map((id) => c.get<Rec>(recKey(r, id))));
   const peers: { peer: string; presence: Record<string, unknown> }[] = [];
   const msgs: { peer: string; seq: number; topic: string; data: unknown }[] = [];
   const seqs: Record<string, number> = {};
@@ -62,12 +62,12 @@ export async function POST(req: Request) {
 
   if (b.leave) {
     await c.delete(recKey(r, p));
-    const ids = ((await c.get(listKey(r))) as string[] | null) || [];
+    const ids = (await c.get<string[]>(listKey(r))) || [];
     await c.set(listKey(r), ids.filter((x) => x !== p), { ttl: TTL });
     return json({ ok: true });
   }
 
-  const rec: Rec = ((await c.get(recKey(r, p))) as Rec | null) || { presence: {}, seen: 0, seq: 0, msgs: [] };
+  const rec: Rec = (await c.get<Rec>(recKey(r, p))) || { presence: {}, seen: 0, seq: 0, msgs: [] };
   if (b.presence && typeof b.presence === "object" && !Array.isArray(b.presence)) rec.presence = { ...rec.presence, ...b.presence };
   if (b.emit && typeof b.emit.topic === "string" && /^[a-z]{1,16}$/.test(b.emit.topic)) {
     const topic = b.emit.topic, data = b.emit.data;
@@ -82,9 +82,9 @@ export async function POST(req: Request) {
   await c.set(recKey(r, p), rec, { ttl: TTL });
 
   // keep this player listed in the room (and drop anyone long gone)
-  const ids = ((await c.get(listKey(r))) as string[] | null) || [];
+  const ids = (await c.get<string[]>(listKey(r))) || [];
   if (!ids.includes(p) || ids.length > 12) {
-    const recs = await Promise.all(ids.map((id) => (id === p ? Promise.resolve(rec) : (c.get(recKey(r, id)) as Promise<Rec | null>))));
+    const recs = await Promise.all(ids.map((id) => (id === p ? Promise.resolve(rec) : (c.get<Rec>(recKey(r, id))))));
     const keep = ids.filter((id, i) => recs[i] && now - (recs[i] as Rec).seen < 10 * 60_000);
     if (!keep.includes(p)) keep.push(p);
     await c.set(listKey(r), keep.slice(-12), { ttl: TTL });
