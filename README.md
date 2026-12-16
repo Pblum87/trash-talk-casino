@@ -6,7 +6,6 @@ Next.js app (`app/`) that serves the game from `public/game/`. Online rooms use 
 
 ## Not in this repo
 - **Keys and passwords.** These are set as Vercel environment variables: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` and `DEV_EMAILS`. Online rooms use the Vercel Runtime Cache, which needs no key.
-- **Voice clips** (`public/game/vox/en_US-*/`, about 5,460 MP3s). `public/game/vox/index.json` is still here.
 - **Videos** (`marketing/*.mp4`).
 
 ## Run
